@@ -379,6 +379,36 @@ class StudyTest(unittest.TestCase):
             with patch.dict("os.environ", {"STUDY_PUBLIC_ORIGIN":"https://study.example.org"}):
                 self.assertEqual(server.deployment_origin(),"https://study.example.org")
 
+    def test_researcher_tables_analysis_filters_and_exports(self):
+        key='research-data-test-admin-key-32chars'
+        headers={'Authorization':'Bearer '+key}
+        self.assertEqual(self.client.get('/api/admin/results/mrtd').status_code,401)
+        self.assertEqual(self.client.get('/api/admin/analysis').status_code,401)
+        with patch.dict('os.environ',{'STUDY_ADMIN_TOKEN':key}):
+            empty=self.client.get('/api/admin/analysis',headers=headers).json()
+            self.assertEqual(empty['selected_trials'],0)
+            state=self.finish_all(timeout_at=60)
+            data=self.client.get('/api/admin/analysis',headers=headers).json()
+            self.assertEqual((data['selected_sessions'],data['selected_mrtd_trials'],data['selected_tod_trials']),(1,50,50))
+            self.assertEqual(len(data['protocols'][0]['paired_summary']),5)
+            self.assertEqual(len(data['protocols'][0]['timing']),2)
+            self.assertTrue(data['protocols'][0]['by_size'])
+            self.assertEqual(sum(r['count'] for r in data['protocols'][0]['tod_confusion']),50)
+            rows=self.client.get('/api/admin/results/tod?limit=7&offset=7',headers=headers).json()
+            self.assertEqual((rows['total'],len(rows['rows'])),(50,7))
+            self.assertIn('q_age_group',rows['columns'])
+            self.assertNotIn('token_hash',rows['columns'])
+            pairs=self.client.get('/api/admin/results/paired',headers=headers).json()['rows']
+            self.assertEqual(len(pairs),5)
+            self.assertTrue(all(p['latency_comparable_clocks'] for p in pairs))
+            self.assertEqual(self.client.get('/api/admin/results/mrtd?participant_id=unknown',headers=headers).json()['total'],0)
+            self.assertEqual(self.client.get('/api/admin/analysis?cohort=complete',headers=headers).json()['selected_sessions'],1)
+            self.assertEqual(self.client.get('/api/admin/results/tod?limit=0',headers=headers).status_code,422)
+            exported=self.client.get('/api/admin/export/paired.csv',headers=headers)
+            self.assertEqual(len(list(csv.DictReader(StringIO(exported.text)))),5)
+            self.assertEqual(self.client.get('/api/admin/export/tod.csv?participant_id=unknown',headers=headers).text.count('\n'),1)
+            self.assertEqual(len(server.store.snapshot()['responses']),100)
+
 
 if __name__ == "__main__":
     unittest.main()

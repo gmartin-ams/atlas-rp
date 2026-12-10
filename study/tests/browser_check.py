@@ -147,6 +147,27 @@ with tempfile.TemporaryDirectory() as temp:
             first_pid=data['sessions'][0]['participant_id']
             page.goto(base+'/researcher');page.get_by_label('Researcher access key').fill(env['STUDY_ADMIN_TOKEN'])
             page.get_by_role('button',name='Load overview').click();page.get_by_text('Overview loaded.',exact=False).wait_for()
+            page.get_by_role('button',name='MRTD results',exact=True).click()
+            page.get_by_text('MRTD · 1–4 of 4 rows',exact=False).wait_for()
+            page.get_by_label('Show every column',exact=True).check()
+            page.locator('#result-table').get_by_role('columnheader',name='q_age_group',exact=True).wait_for()
+            page.locator('#result-table').get_by_role('button',name='Full record').first.click()
+            assert page.locator('#record-details').is_visible()
+            assert page.locator('#record-fields').get_by_text('delta_k',exact=True).is_visible()
+            page.get_by_label('Cohort',exact=True).select_option('clean')
+            page.get_by_text('No matching saved records. Try All records or another session/configuration.',exact=True).wait_for()
+            page.get_by_label('Cohort',exact=True).select_option('complete')
+            page.get_by_text('MRTD · 1–4 of 4 rows',exact=False).wait_for()
+            page.get_by_role('button',name='TOD results',exact=True).click()
+            page.get_by_text('TOD · 1–4 of 4 rows',exact=False).wait_for()
+            with page.expect_download() as analysis_download:
+                page.get_by_role('button',name='Download analysis JSON',exact=True).click()
+            analysis_path=analysis_download.value.path()
+            detailed=json.loads(Path(analysis_path).read_text())
+            assert detailed['selected_trials']==8 and detailed['protocols'][0]['by_size']
+            page.locator('#record-details').evaluate('(element)=>element.open=false')
+            page.locator('#research-results').screenshot(path=str(ROOT/'study/test-results/researcher-results.png'))
+            page.get_by_label('Cohort',exact=True).select_option('all')
             assert page.get_by_label('Collection mode',exact=True).input_value()=='pilot'
             assert page.get_by_label('Target details under aperture').input_value()=='readable_pilot'
             page.get_by_role('button',name='Preview target sizes').click()

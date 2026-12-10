@@ -11,7 +11,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 import uuid
 
-from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -456,16 +456,43 @@ def admin_summary():
     return report(store.snapshot())
 
 
+@app.get("/api/admin/results/{dataset}", dependencies=[Depends(admin)])
+def results(dataset: Literal['participants', 'mrtd', 'tod', 'paired'],
+            cohort: Literal['all', 'complete', 'clean'] = 'all',
+            participant_id: str | None = Query(default=None, max_length=80),
+            config_id: str | None = Query(default=None, max_length=64),
+            limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0)):
+    from .research import browse_results
+    return browse_results(store, dataset, cohort, participant_id, config_id, limit, offset)
+
+
+@app.get("/api/admin/analysis", dependencies=[Depends(admin)])
+def detailed_analysis(cohort: Literal['all', 'complete', 'clean'] = 'all',
+                      participant_id: str | None = Query(default=None, max_length=80),
+                      config_id: str | None = Query(default=None, max_length=64)):
+    from .research import analysis_report
+    return analysis_report(store.snapshot(), cohort, participant_id, config_id)
+
+
 @app.get("/api/admin/export/{filename}", dependencies=[Depends(admin)])
-def export(filename: str, cohort: Literal["all", "complete", "clean"] = "all"):
+def export(filename: str, cohort: Literal["all", "complete", "clean"] = "all",
+           participant_id: str | None = Query(default=None, max_length=80),
+           config_id: str | None = Query(default=None, max_length=64)):
     from .analysis import csv_text, trial_rows, participant_rows
+    from .research import cohort_people, paired_results, selected_snapshot
     data = store.snapshot()
+    # Full archives remain complete backups, independent of presentation filters.
+    if filename != 'archive.json':
+        data = selected_snapshot(data, participant_id, config_id)
     if filename in ("mrtd.csv", "tod.csv"):
         text = csv_text(trial_rows(data, filename[:-4], cohort))
         media = "text/csv"
     elif filename == "participants.csv":
-        people = participant_rows(data)
+        people = cohort_people(data, cohort)
         text, media = csv_text(people, list(people[0]) if people else ["participant_id", "session_complete", "session_clean"]), "text/csv"
+    elif filename == 'paired.csv':
+        pairs = paired_results(data, cohort)
+        text, media = csv_text(pairs, list(pairs[0]) if pairs else ['participant_id', 'config_id', 'delta_k']), 'text/csv'
     elif filename == "archive.json":
         text, media = canonical(data), "application/json"
     else:

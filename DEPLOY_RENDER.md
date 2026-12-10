@@ -85,3 +85,16 @@ Defaults are **pilot/debug**, with readable target details. Choose masked codes
 for blinded collection; research mode rejects readable codes. Test enrollment,
 restart persistence, researcher access, and matching exports before sending the
 public URL to observers. Free quotas and cold starts must fit the study schedule.
+
+
+## Browse results directly in Neon
+
+In Neon Tables, choose branch **production**, database **neondb**, and schema
+**atlas_study**. The original `sessions`/`responses` tables retain their raw JSON
+format. For expanded research columns, open the views `participant_results`,
+`mrtd_results` or `tod_results`; `trial_results` combines both tasks. Refresh the
+Neon relation list if the new views are not yet visible. You can also query them
+from SQL Editor, for example `SELECT * FROM atlas_study.tod_results ORDER BY
+participant_id, test_trial;`. All and Complete include diagnostic pilot data;
+`WHERE session_clean` selects clean complete sessions. These views are private
+research data and do not grant public database access.

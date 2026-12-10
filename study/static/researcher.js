@@ -1,4 +1,5 @@
 import {Renderer} from './renderer.js';
+import {initResearchData} from './researcher-data.js';
 const $=s=>document.querySelector(s);let token='',baseSettings=null,settingsId='';
 function el(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;}
 async function request(path,body){
@@ -10,32 +11,22 @@ function renderSummary(data){
   for(const [key,label] of [['started','Sessions started'],['completed','Completed'],['clean_complete','Clean complete'],['incomplete','Incomplete'],['withdrawn','Withdrawn'],['observer_groups','Observer groups'],['repeated_sessions','Repeat sessions']]){
     const box=el('div');box.className='stat';box.append(el('strong',String(data[key])),el('span',label));$('#stats').append(box);
   }
-  $('#protocols').replaceChildren();
-  for(const p of data.protocols){
-    const debug=p.target_code_mode==='readable_pilot';const box=el('div');box.className='card';
-    box.append(el('h3',`${p.protocol_version} · ${p.mode}`),el('p',`${p.sessions??p.participants} sessions · ${p.participants} observer groups · ${p.complete} complete · ${p.clean} clean complete`),el('p',`Configuration ${p.config_id.slice(0,16)}`));
-    const table=el('table'),head=el('tr');
-    ['Test','ΔT (K)','Participants','Trials','Mean participant rate','Blank false reports'].forEach(s=>head.append(el('th',s)));table.append(head);
-    for(const r of debug?p.summary_all:p.summary_clean){
-      const tr=el('tr');[r.test.toUpperCase(),r.delta_k,r.participants,r.trials,r.participant_rate.mean===null?'—':`${(100*r.participant_rate.mean).toFixed(1)}%`,r.catch_answered?`${r.catch_false_alarms}/${r.catch_answered}`:'—'].forEach(v=>tr.append(el('td',String(v))));table.append(tr);
-    }
-    box.append(table,el('p',debug?'Diagnostic pilot records: target details were visible, so these are excluded from the clean cohort. Rates describe debugging, not blinded observer performance.':'Clean complete participants only. MRTD rate = reported resolution on real targets; TOD rate = correct direction. Blank false reports use answered blank trials as the denominator.'));
-    $('#protocols').append(box);
-  }
-  $('#report').textContent=JSON.stringify(data,null,2);
 }
+const researchData=initResearchData({request,renderOverview:renderSummary,setMessage:message=>{$('#message').textContent=message;}});
 $('#login').addEventListener('submit',async e=>{
   e.preventDefault();token=$('#token').value;$('#token').value='';
   try{
     const data=await (await request('summary')).json();renderSummary(data);
     $('#dashboard').classList.remove('hidden');$('#message').textContent='Overview loaded. Settings below apply to new sessions.';
     // A temporarily unavailable settings route must not invalidate a verified access key.
-    try{await loadSettings();}catch(err){$('#settings-message').textContent=`Overview access verified; settings could not load: ${err.message}`;}
+    try{await researchData.load();await loadSettings();}catch(err){$('#settings-message').textContent=`Overview access verified; data or settings could not load: ${err.message}`;}
   }catch(err){token='';$('#dashboard').classList.add('hidden');$('#message').textContent=err.message;}
 });
-for(const [filename,label] of [['mrtd.csv','MRTD CSV ↓'],['tod.csv','TOD CSV ↓'],['participants.csv','Participant status ↓'],['archive.json','Full JSON archive ↓']]){
+for(const [filename,label] of [['mrtd.csv','MRTD CSV ↓'],['tod.csv','TOD CSV ↓'],['participants.csv','Participant status ↓'],['paired.csv','Paired comparison CSV ↓'],['archive.json','Full JSON archive ↓']]){
   const b=el('button',label);b.type='button';b.addEventListener('click',async()=>{
-    try{const cohort=$('#cohort').value,r=await request(`export/${filename}?cohort=${cohort}`),blob=await r.blob();
+    try{const cohort=filename==='archive.json'?'all':$('#cohort').value,params=new URLSearchParams({cohort});
+      if(filename!=='archive.json')for(const [key,id] of [['participant_id','#result-participant'],['config_id','#result-config']]){if($(id).value)params.set(key,$(id).value);}
+      const r=await request(`export/${filename}?${params}`),blob=await r.blob();
       const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=`${cohort}-${filename}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(err){$('#message').textContent=err.message;}
   });$('#exports').append(b);

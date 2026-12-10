@@ -15,6 +15,7 @@ from study.tests import test_study as base
 from study import server
 from study.protocol import canonical
 from study.store import Store
+from study.analysis import participant_rows, trial_rows
 
 TEST_URL = os.getenv("STUDY_TEST_POSTGRES_URL", "")
 
@@ -29,6 +30,49 @@ class PostgresStudyTest(base.StudyTest):
         with psycopg.connect(TEST_URL, autocommit=True) as db:
             db.execute("DROP SCHEMA IF EXISTS atlas_study CASCADE")
         return Store(TEST_URL)
+
+    def assert_view_parity(self):
+        snapshot = server.store.snapshot()
+        expected = {(r['participant_id'], r['trial_id']): r for r in trial_rows(snapshot)}
+        with server.store.connect() as db:
+            actual = [dict(r) for r in db.execute('SELECT * FROM trial_results')]
+            participants = [dict(r) for r in db.execute('SELECT * FROM participant_results')]
+        self.assertEqual(len(actual), len(expected))
+        for row in actual:
+            reference = expected[row['participant_id'], row['trial_id']]
+            self.assertEqual(set(row), set(reference))
+            self.assertNotIn('token_hash', row)
+            for key, value in reference.items():
+                with self.subTest(trial=row['trial_id'], column=key):
+                    if value is None:
+                        self.assertIsNone(row[key])
+                    elif key.endswith('_json'):
+                        self.assertEqual(json.loads(row[key]), json.loads(value))
+                    elif type(value) in (int,float):
+                        self.assertAlmostEqual(float(row[key]), value, places=6)
+                    else:
+                        self.assertEqual(row[key], value)
+        reference = {p['participant_id']:p for p in participant_rows(snapshot)}
+        for row in participants:
+            for key,value in reference[row['participant_id']].items():
+                self.assertEqual(row[key], value)
+
+    def test_readable_views_match_every_csv_column_for_complete_debug_session(self):
+        server.config['target_code_mode']='readable_pilot';self.persist_config()
+        self.finish_all(timeout_at=60)
+        self.assert_view_parity()
+        key='readable-views-test-admin-key-32chars'
+        with patch.dict('os.environ',{'STUDY_ADMIN_TOKEN':key}):
+            headers={'Authorization':'Bearer '+key}
+            all_rows=self.client.get('/api/admin/results/tod?limit=7&offset=7',headers=headers).json()
+            self.assertEqual((all_rows['total'],len(all_rows['rows'])),(50,7))
+            clean=self.client.get('/api/admin/results/tod?cohort=clean',headers=headers).json()
+            self.assertEqual(clean['total'],0)
+        self.assertEqual(len(server.store.snapshot()['responses']),100)
+
+    def test_readable_views_preserve_legacy_clock_and_null_semantics(self):
+        self.test_legacy_snapshot_keeps_its_tod_clock_and_retry_semantics()
+        self.assert_view_parity()
 
     def test_settings_and_responses_survive_reconnection_and_competing_saves(self):
         self.enroll(); self.practice("mrtd"); target = self.start()

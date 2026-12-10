@@ -102,3 +102,43 @@ CHROMIUM_EXECUTABLE=/path/to/chromium study/.venv/bin/python study/tests/browser
 ```
 
 Checks cover the full linked sequence, untimed MRTD, early/late TOD latency, full exposure after an early answer, timeout/countdown behavior, blanks, settings validation/persistence, legacy clocks, authentication, repeat-session grouping and shared-computer enrollment. Browser callback timing does not independently establish physical light onset/offset.
+
+
+## Researcher tables and descriptive analysis
+
+After logging in at `/researcher`, use the Result tables section to browse
+Participants, MRTD, TOD or paired session-by-contrast comparisons. The default
+columns are compact; **Show every column** exposes the same research fields as
+the CSV export, and **Full record** displays every saved/derived field. Tables
+are paginated and can be filtered by cohort, participant session and configuration.
+CSV downloads follow those filters. The full JSON archive always remains an
+unfiltered backup. No data is deleted by filtering.
+
+Data analysis includes observer-weighted performance by contrast, performance
+by size and contrast, blank false reports, paired MRTD–TOD summaries, timing and
+exposure diagnostics, TOD confusion counts, target sequence variability, quality
+flags and questionnaire distributions. Configurations remain separate. Repeat
+sessions are averaged within their declared observer group for paired summaries.
+Latency differences are excluded when timing origins differ. Raw timing
+diagnostics are labeled trial-level; timeouts are censored deadlines. The page
+provides the full analysis JSON for download. These are descriptive exploratory
+results, not proof of automation benefits, physical hardware performance or
+population effects from a single observer. Readable pilot/debug sessions remain
+available in All/Complete and are excluded from Clean complete.
+
+PostgreSQL also provides live, read-only views in the `atlas_study` schema:
+
+- `participant_results`: session status and flattened questionnaire answers.
+- `trial_results`: the full research columns across both tasks.
+- `mrtd_results` and `tod_results`: separate task views with the same schema.
+
+`research_views.py` installs the views during PostgreSQL startup. They read the
+original immutable snapshots and responses without duplicating records or
+exposing session authentication hashes. View values are tested column by column
+against the Python CSV exporter, including historical v1 timing semantics.
+
+
+For the focused researcher browser checks (isolated synthetic records, no Neon
+connection), run `python study/tests/researcher_browser_check.py`. These exercise
+login rejection, full-column records, pagination, cohort/session/configuration
+filters, paired CSV export and analysis JSON download.

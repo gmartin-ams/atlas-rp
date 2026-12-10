@@ -62,7 +62,7 @@ class PostgresConnection:
 
     def execute(self, statement, parameters=()):
         # Only fixed internal SQL uses this adapter; all values stay bound parameters.
-        return self.connection.execute(statement.replace("?", "%s"), parameters)
+        return self.connection.execute(statement.replace("?", "%s"), parameters or None)
 
     def executescript(self, script):
         for statement in script.split(";"):
@@ -93,6 +93,10 @@ class Store:
                     optional = "IF NOT EXISTS " if self.backend == "postgres" else ""
                     db.execute(f"ALTER TABLE sessions ADD COLUMN {optional}{name} {declaration}")
             db.execute("UPDATE sessions SET observer_id=participant_id WHERE observer_id IS NULL")
+            if self.backend == "postgres":
+                from .research_views import view_statements
+                for statement in view_statements():
+                    db.execute(statement)
 
     @contextmanager
     def connect(self):
