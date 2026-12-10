@@ -47,15 +47,36 @@ with tempfile.TemporaryDirectory() as temp:
                 page.locator('#adult').check();page.locator('#consent').check()
                 page.get_by_role('button',name='Continue to questionnaire').click()
             def fill_and_enroll():
-                for select in page.locator('select').all():
-                    if not select.input_value():select.select_option(index=1)
+                for group in page.locator('#questionnaire fieldset').all():
+                    if not group.locator('input:checked').count():group.get_by_role('radio').first.check()
                 page.get_by_role('button',name='Check my setup').click()
                 page.get_by_role('button',name='Start my session').click()
             def next_group(test):
                 page.get_by_role('heading',name='Take a moment.').wait_for()
                 page.get_by_role('button',name='Continue',exact=False).click()
                 page.get_by_role('button',name=f'Begin {test} next group').click()
-            page.goto(base);questionnaire();fill_and_enroll()
+            page.goto(base);questionnaire()
+            assert page.locator('#questionnaire section').count()==4
+            assert page.locator('#questionnaire fieldset').count()==15
+            assert page.locator('#questionnaire select').count()==0
+            page.get_by_role('button',name='Check my setup').click()
+            assert page.get_by_role('heading',name='A little about your vision').is_visible()
+            assert not page.locator('#questionnaire').evaluate('(form)=>form.checkValidity()')
+            age=page.get_by_role('group',name='Age group',exact=True)
+            age.get_by_role('radio',name='25–34',exact=True).check()
+            page.keyboard.press('ArrowRight')
+            assert age.get_by_role('radio',name='35–44',exact=True).is_checked()
+            page.keyboard.press('ArrowLeft')
+            assert age.locator('input:checked').count()==1
+            assert age.get_by_role('radio',name='25–34',exact=True).is_checked()
+            page.get_by_role('group',name='Known colour vision condition',exact=True).get_by_role('radio',name='Prefer not to say',exact=True).check()
+            page.locator('input[name=viewing_distance_cm]').fill('65')
+            page.set_viewport_size({'width':375,'height':812})
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            page.screenshot(path=str(ROOT/'study/test-results/questionnaire-mobile.png'),full_page=True)
+            page.set_viewport_size({'width':1000,'height':900})
+            page.screenshot(path=str(ROOT/'study/test-results/questionnaire-sections.png'),full_page=True)
+            fill_and_enroll()
             page.get_by_text('Temporary connection error; retry enrollment.',exact=True).wait_for()
             assert page.get_by_role('button',name='Start my session').is_enabled()
             page.get_by_role('button',name='Start my session').click()
@@ -106,6 +127,10 @@ with tempfile.TemporaryDirectory() as temp:
             headers={'Authorization':'Bearer '+env['STUDY_ADMIN_TOKEN']}
             data=page.request.get(base+'/api/admin/export/archive.json',headers=headers).json()
             assert len(data['responses'])==8
+            survey=json.loads(data['sessions'][0]['questionnaire_json'])
+            assert survey['age_group']=='25–34' and survey['colour_vision']=='prefer not to say'
+            assert survey['viewing_distance_cm']==65 and survey['screen_diagonal_in']=='unknown'
+            assert len(survey)==17
             bodies=[json.loads(r['payload_json']) for r in data['responses']]
             tod=[r for r in bodies if r['trial_id'].startswith('tod')]
             assert [r['outcome'] for r in tod]==['answered','answered','timeout','interrupted'],tod
@@ -136,12 +161,12 @@ with tempfile.TemporaryDirectory() as temp:
             assert 'tod.csv' in download.value.suggested_filename
             page.goto(base);page.get_by_role('button',name='New participant / session',exact=True).click()
             page.get_by_role('button',name='Different participant',exact=True).click()
-            questionnaire();assert page.locator('select[name=age_group]').input_value()==''
+            questionnaire();assert page.locator('input[name=age_group]:checked').count()==0
             fill_and_enroll();page.get_by_role('heading',name='Can you resolve all four bars?').wait_for()
             second_pid=page.request.get(base+'/api/session').json()['participant_id'];assert second_pid!=first_pid
             page.get_by_role('button',name='New participant / session',exact=True).click()
             page.get_by_role('button',name='Same observer · another session',exact=True).click()
-            questionnaire();assert page.locator('select[name=previous_participation]').input_value()=='yes'
+            questionnaire();assert page.locator('input[name=previous_participation][value=yes]').is_checked()
             fill_and_enroll();page.get_by_role('heading',name='Can you resolve all four bars?').wait_for()
             final=page.request.get(base+'/api/admin/export/archive.json',headers=headers).json()
             subjects={r['participant_id']:r for r in final['sessions']}

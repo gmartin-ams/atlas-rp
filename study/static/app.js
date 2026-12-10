@@ -24,12 +24,38 @@ function consent(){page(0,`<p class="eyebrow">BEFORE YOU BEGIN</p><h1>Taking par
   $('#contact').textContent=`Study contact: ${c.researcher_contact} · Consent ${c.consent_version} · ${c.mode.toUpperCase()}`;
   attachActions(button('Continue to questionnaire →',()=>{if(!$('#adult').checked||!$('#consent').checked)return error('Please confirm both statements to participate.');questionnaire();},true),button('Back',landing));}
 const LABELS={age_group:'Age group',corrective_lenses:'Do you use corrective lenses?',wearing_correction:'Are you wearing your usual correction now?',colour_vision:'Known colour vision condition',coloured_lenses:'Do you need or currently use tinted / coloured lenses?',thermal_experience:'Experience using or testing thermal imaging',decompression_experience:'Experience with thermal image decompression / processing',tod_mrtd_experience:'Previous MRTD or TOD testing experience',other_vision:'Any other condition affecting your vision?',fatigue:'Current eye strain or fatigue',ambient_light:'Lighting around your screen',display_type:'Display you will use',display_adjustments:'Night Shift, blue-light filter or colour enhancement',previous_participation:'Have you already taken part in this study?',brightness:'Current screen brightness'};
-function questionnaire(){page(1,`<p class="eyebrow">01 / QUESTIONNAIRE</p><h1>A little about your vision</h1><p class="lead">These details help us interpret differences between observers. Choose “prefer not to say” for personal questions you do not wish to answer. Please do not provide identifying or medical details.</p><form id="questionnaire"><div class="form-grid" id="fields"></div><p class="small muted">For consistent results, use your usual vision correction and turn off display colour enhancements if comfortable. Keep brightness and viewing distance unchanged during the study.</p><button type="submit" class="primary">Check my setup →</button></form>`);
-  for(const [key,choices] of Object.entries(protocol.question_options)){const label=element('label',undefined,'field');label.append(element('span',LABELS[key]));const select=element('select');select.name=key;select.required=true;
-    const placeholder=element('option','Select an answer');placeholder.value='';placeholder.disabled=true;placeholder.selected=true;select.append(placeholder);
-    choices.forEach(choice=>{const option=element('option',choice);option.value=choice;select.append(option);});if(key==='previous_participation'&&protocol.session_context?.kind==='repeat')select.value='yes';label.append(select);$('#fields').append(label);}
+// Group presentation only: field names and stored option values remain unchanged.
+const QUESTION_SECTIONS=[
+  {title:'About you',description:'Your age group and previous participation.',keys:['age_group','previous_participation']},
+  {title:'Vision and correction',description:'Tell us about your vision and what you are wearing for this session.',keys:['corrective_lenses','wearing_correction','colour_vision','coloured_lenses','other_vision','fatigue']},
+  {title:'Imaging and test experience',description:'Previous experience can help us interpret your responses.',keys:['thermal_experience','decompression_experience','tod_mrtd_experience']},
+  {title:'Display and surroundings',description:'Describe the screen and environment you will use for both tests.',keys:['display_type','brightness','display_adjustments','ambient_light']},
+];
+function questionnaire(){page(1,`<p class="eyebrow">01 / QUESTIONNAIRE</p><h1>A little about your vision</h1><p class="lead">These details help us interpret differences between observers. Choose “prefer not to say” for personal questions you do not wish to answer. Please do not provide identifying or medical details.</p><p class="small muted" id="questionnaire-help">Select one answer for each question. The two measurements at the end are optional.</p><form id="questionnaire" aria-describedby="questionnaire-help"><div id="fields"></div><p class="small muted">For consistent results, use your usual vision correction and turn off display colour enhancements if comfortable. Keep brightness and viewing distance unchanged during the study.</p><button type="submit" class="primary">Check my setup →</button></form>`);
+  let measurementSection;
+  QUESTION_SECTIONS.forEach((group,index)=>{
+    const section=element('section',undefined,'questionnaire-section'),heading=element('h2',group.title);
+    heading.id=`questionnaire-section-${index+1}`;section.setAttribute('aria-labelledby',heading.id);
+    section.append(element('p',`SECTION ${index+1} / ${QUESTION_SECTIONS.length}`,'eyebrow'),heading,element('p',group.description,'section-description'));
+    for(const key of group.keys){
+      // Native fieldsets and shared names provide keyboard navigation, one-choice
+      // selection and required-answer validation without custom radio behavior.
+      const field=element('fieldset',undefined,'question'),options=element('div',undefined,'radio-options');
+      field.append(element('legend',LABELS[key]));
+      protocol.question_options[key].forEach(choice=>{
+        const label=element('label',undefined,'radio-option'),input=element('input');
+        input.type='radio';input.name=key;input.value=choice;input.required=true;
+        input.checked=key==='previous_participation'&&protocol.session_context?.kind==='repeat'&&choice==='yes';
+        label.append(input,element('span',choice.charAt(0).toUpperCase()+choice.slice(1)));options.append(label);
+      });
+      field.append(options);section.append(field);
+    }
+    $('#fields').append(section);measurementSection=section;
+  });
+  const measurements=element('div',undefined,'form-grid questionnaire-measurements');
   for(const [key,labelText,min,max] of [['viewing_distance_cm','Approximate viewing distance (cm)',20,200],['screen_diagonal_in','Screen diagonal size (inches)',8,100]]){
-    const label=element('label',undefined,'field');label.append(element('span',labelText));const input=element('input');input.type='number';input.name=key;input.min=min;input.max=max;input.step='0.1';input.placeholder='Leave blank if unknown';label.append(input);$('#fields').append(label);}
+    const label=element('label',undefined,'field');label.append(element('span',labelText));const input=element('input');input.type='number';input.name=key;input.min=min;input.max=max;input.step='0.1';input.placeholder='Leave blank if unknown';label.append(input,element('small','Optional · leave blank if unknown'));measurements.append(label);}
+  measurementSection.append(measurements);
   $('#questionnaire').addEventListener('submit',e=>{e.preventDefault();const q=Object.fromEntries(new FormData(e.target));for(const key of ['viewing_distance_cm','screen_diagonal_in'])q[key]=q[key]?Number(q[key]):'unknown';setup(q);});}
 function setup(q){page(1,`<p class="eyebrow">DISPLAY CHECK</p><h1>Settle in. Keep it consistent.</h1><p class="lead">Use the same browser window, screen, viewing distance and lighting for both tests. During each test, keep this window active and avoid resizing it.</p><div class="note"><p id="setup-info"></p><p>The test image uses a fixed display size. A larger screen does not automatically enlarge the targets. These are simulated images, not calibrated thermal measurements.</p></div><p class="small muted">Fullscreen is recommended. Animated grain is part of this protocol; reduced-motion mode must be off to participate.</p>`);
   const info=()=>{$('#setup-info').textContent=`Window: ${innerWidth} × ${innerHeight} · Required: ${c.minimum_viewport_width} × ${c.minimum_viewport_height} or larger · Animated noise: ${motion.matches?'unavailable in reduced-motion mode':'enabled'}`;};info();
