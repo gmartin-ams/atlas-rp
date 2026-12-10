@@ -50,6 +50,15 @@ const FIELDS=[
 ];
 function get(object,path){return path.split('.').reduce((a,key)=>a[key],object);}
 function set(object,path,value){const keys=path.split('.');const last=keys.pop();keys.reduce((a,key)=>a[key],object)[last]=value;}
+function syncModeControls(){
+  // Research collection must never reveal a target's answer. Keep the related
+  // controls consistent while retaining the server's independent validation.
+  const mode=$('#settings-form').elements.namedItem('mode'),codes=$('#settings-form').elements.namedItem('target_code_mode');
+  const research=mode.value==='research';
+  if(research)codes.value='masked';
+  codes.querySelector('option[value="readable_pilot"]').disabled=research;
+  $('#target-code-help').textContent=research?'Research mode uses masked target codes. Readable pilot/debug codes are disabled.':'Readable codes are for pilot/debug use only. Masked codes can be used in either mode.';
+}
 function buildForm(){
   $('#settings-fields').replaceChildren();
   for(const [path,label,type] of FIELDS){
@@ -59,8 +68,9 @@ function buildForm(){
     else{input.type=type==='number'?'number':'text';if(type==='number')input.step='any';}
     const value=get(baseSettings,path);input.value=type==='list'||type==='words'?value.join(', '):type==='json'?JSON.stringify(value):value;
     input.required=true;wrapper.append(input);$('#settings-fields').append(wrapper);
+    if(path==='target_code_mode'){const help=el('small');help.id='target-code-help';wrapper.append(help);input.setAttribute('aria-describedby',help.id);}
   }
-  $('#settings-json').value=JSON.stringify(baseSettings,null,2);updateCounts();
+  syncModeControls();$('#settings-json').value=JSON.stringify(formConfig(),null,2);updateCounts();
 }
 function formConfig(){
   const result=structuredClone(baseSettings);
@@ -75,9 +85,12 @@ function updateCounts(){
   }catch{$('#settings-counts').textContent='Check the entered values.';}
 }
 async function loadSettings(){const data=await (await request('settings')).json();baseSettings=data.config;settingsId=data.config_id;buildForm();}
-$('#settings-fields').addEventListener('input',()=>{updateCounts();try{$('#settings-json').value=JSON.stringify(formConfig(),null,2);}catch{}});
+$('#settings-fields').addEventListener('input',event=>{
+  syncModeControls();updateCounts();try{$('#settings-json').value=JSON.stringify(formConfig(),null,2);}catch{}
+  if(event.target.name==='mode')$('#settings-message').textContent=event.target.value==='research'?'Research mode selected; target codes are masked automatically. Save settings to apply this to new sessions.':'Pilot mode selected. Masked codes stay selected unless you explicitly enable readable pilot/debug codes. Save settings to apply changes.';
+});
 $('#reload-settings').addEventListener('click',async()=>{try{await loadSettings();$('#settings-message').textContent='Saved settings reloaded.';}catch(err){$('#settings-message').textContent=err.message;}});
-$('#apply-json').addEventListener('click',()=>{try{const parsed=JSON.parse($('#settings-json').value);baseSettings=parsed;buildForm();$('#settings-message').textContent='JSON applied to form. Save to use it for new sessions.';}catch(err){$('#settings-message').textContent=err.message;}});
+$('#apply-json').addEventListener('click',()=>{try{const parsed=JSON.parse($('#settings-json').value);baseSettings=parsed;buildForm();$('#settings-message').textContent='JSON applied to form. '+(parsed.mode==='research'?'Research mode automatically uses masked target codes. ':'')+'Save to use it for new sessions.';}catch(err){$('#settings-message').textContent=err.message;}});
 $('#settings-form').addEventListener('submit',async e=>{
   e.preventDefault();const b=e.submitter;b.disabled=true;
   try{const data=await (await request('settings',{expected_config_id:settingsId,config:formConfig()})).json();baseSettings=data.config;settingsId=data.config_id;buildForm();

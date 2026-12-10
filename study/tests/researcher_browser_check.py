@@ -87,8 +87,41 @@ try:
         page.locator('#record-details').evaluate('(element)=>element.open=false')
         page.locator('#research-results').screenshot(path=str(ROOT/'study/test-results/researcher-tables.png'))
         page.locator('#research-analysis').screenshot(path=str(ROOT/'study/test-results/researcher-analysis.png'))
+        # Selecting Research is one action: readable target codes must switch to
+        # masked before saving, while existing session snapshots remain intact.
+        mode=page.get_by_label('Collection mode',exact=True)
+        codes=page.get_by_label('Target details under aperture',exact=True)
+        assert mode.input_value()=='pilot' and codes.input_value()=='readable_pilot'
+        mode.select_option('research')
+        assert codes.input_value()=='masked'
+        assert codes.locator('option[value=readable_pilot]').evaluate('(option)=>option.disabled')
+        assert json.loads(page.get_by_label('Complete study settings JSON').input_value())['target_code_mode']=='masked'
+        page.get_by_role('button',name='Save settings for new sessions',exact=True).click()
+        page.get_by_text('Saved for new sessions',exact=False).wait_for()
+        headers={'Authorization':'Bearer '+key}
+        saved=page.request.get(base+'/api/admin/settings',headers=headers).json()
+        assert saved['config']['mode']=='research' and saved['config']['target_code_mode']=='masked'
+        archive=page.request.get(base+'/api/admin/export/archive.json',headers=headers).json()
+        assert all(json.loads(s['config_json'])['mode']=='pilot' for s in archive['sessions'])
+        invalid=saved['config']|{'target_code_mode':'readable_pilot'}
+        assert page.request.post(base+'/api/admin/settings',headers=headers,data={'expected_config_id':saved['config_id'],'config':invalid}).status==422
+        page.reload();page.get_by_label('Researcher access key').fill(key);page.get_by_role('button',name='Load overview').click()
+        page.get_by_label('Collection mode',exact=True).wait_for()
+        assert page.get_by_label('Collection mode',exact=True).input_value()=='research'
+        codes=page.get_by_label('Target details under aperture',exact=True)
+        assert codes.input_value()=='masked' and codes.locator('option[value=readable_pilot]').evaluate('(option)=>option.disabled')
+        page.get_by_label('Collection mode',exact=True).select_option('pilot')
+        assert codes.input_value()=='masked' and not codes.locator('option[value=readable_pilot]').evaluate('(option)=>option.disabled')
+        codes.select_option('readable_pilot')
+        candidate=json.loads(page.get_by_label('Complete study settings JSON').input_value())
+        candidate['mode']='research';candidate['target_code_mode']='readable_pilot'
+        page.get_by_text('All parameters (advanced JSON editor)',exact=True).click()
+        page.get_by_label('Complete study settings JSON').fill(json.dumps(candidate))
+        page.get_by_role('button',name='Apply JSON to form',exact=True).click()
+        assert page.get_by_label('Target details under aperture',exact=True).input_value()=='masked'
+        assert json.loads(page.get_by_label('Complete study settings JSON').input_value())['target_code_mode']=='masked'
         assert not errors,errors
-        print(json.dumps({'authentication_enforced':True,'pagination_verified':True,'cohort_and_session_filters_verified':True,'all_research_columns_available':True,'analysis_and_paired_csv_downloads_verified':True,'browser_errors':errors}))
+        print(json.dumps({'authentication_enforced':True,'pagination_verified':True,'cohort_and_session_filters_verified':True,'all_research_columns_available':True,'analysis_and_paired_csv_downloads_verified':True,'research_mode_automatically_masks_codes':True,'legacy_pilot_sessions_preserved':True,'browser_errors':errors}))
         browser.close()
 finally:
     if process:process.terminate();process.wait(timeout=10)
