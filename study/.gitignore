@@ -1,0 +1,7 @@
+data/
+exports/
+test-results/
+__pycache__/
+*.sqlite3*
+.env
+.venv/

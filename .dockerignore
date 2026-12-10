@@ -1,0 +1,7 @@
+.git
+**/__pycache__
+**/.venv
+study/data
+study/exports
+study/test-results
+**/*.sqlite3*

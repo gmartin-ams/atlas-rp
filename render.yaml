@@ -1,0 +1,35 @@
+# Render Blueprint: review the paid Starter service and disk before approving.
+# No participant data, pilot records or existing researcher keys are deployed.
+services:
+  - type: web
+    name: atlas-rp
+    runtime: docker
+    repo: https://github.com/gmartin-ams/atlas-rp
+    branch: main
+    region: ohio
+    plan: starter
+    dockerfilePath: ./study/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    # Avoid restarting a participant study just because a source commit is pushed.
+    autoDeployTrigger: 'off'
+    disk:
+      name: atlas-rp-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      # Render generates a NEW secret; it is never committed to GitHub.
+      - key: STUDY_ADMIN_TOKEN
+        generateValue: true
+      - key: STUDY_DATABASE
+        value: /data/study.sqlite3
+      - key: STUDY_CONFIG
+        value: /data/config.toml
+      - key: STUDY_INITIALIZE_CONFIG
+        value: '1'
+      - key: STUDY_SECURE_COOKIE
+        value: '1'
+      - key: PYTHONUNBUFFERED
+        value: '1'
+      # RENDER_EXTERNAL_URL is supplied automatically by Render. Set
+      # STUDY_PUBLIC_ORIGIN explicitly only when using a custom domain.

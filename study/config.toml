@@ -1,0 +1,61 @@
+# EDIT THIS FILE to change the study. Restart the server afterward.
+# Existing sessions retain their original settings; changes apply to new sessions.
+protocol_version = "atlas-observer-pilot-v2"
+timing_schema = 2 # v2 response_ms starts at image onset; old sessions retain v1 semantics.
+target_code_mode = "readable_pilot" # Diagnostic details in pilot only; research requires "masked".
+mode = "pilot" # Use "research" only after your institution approves the protocol.
+title = "ATLAS observer study"
+researcher_contact = "Contact the researcher who invited you."
+consent_version = "pilot-consent-v1"
+seed_mode = "random" # "random": fresh seed per session; "fixed": repeat fixed_seed.
+fixed_seed = 3162026
+contrast_order = "blocked" # "blocked" (listed order), or "shuffled" across all trials.
+contrasts_k = [5.0, 4.0, 3.25, 2.5, 1.0]
+trials_per_contrast = 10
+test_order = ["mrtd", "tod"] # May be reversed for a separate, versioned protocol.
+practice_trials = 3
+break_every = 10
+fixation_ms = 700
+intertrial_ms = 500
+minimum_viewport_width = 900
+minimum_viewport_height = 800
+aperture_css_px = 384
+timing_tolerance_ms = 100.0
+maximum_frame_gap_ms = 150.0
+
+[display]
+# Exact illustrative warm-target opacity curve and palette from the two simulators.
+# Delta K equals delta degrees C. These are labels, NOT calibrated display temperatures.
+background_temp_c = 20.0
+reference_temp_c = 35.0
+reference_opacity_pct = 5.0
+contrast_scale_c = 7.0
+noise_pct = 0.75 # Peak signed luminance offset as % of full scale; not NETD or RMS.
+noise_rate_hz = 12
+noise_width = 36
+noise_height = 32
+background_luminance = 0.16
+background_color = "#12283d"
+target_color = "#edf4fa"
+
+[mrtd]
+# Native subjective resolution report: shutter remains open until an explicit answer.
+response_ms = 0 # 0 = unlimited. Optional nonzero deadline is a modified protocol.
+display_size_scale = 1.0 # Multiplies the model geometry in the study display only.
+orientations = ["vertical", "horizontal"] # Use a single entry to hold orientation fixed.
+bar_widths_in = [0.2500, 0.1250, 0.0625, 0.0417, 0.0250, 0.0179, 0.0143, 0.0119, 0.0100]
+aperture_diameter_mm = 76.2
+collimator_focal_length_mm = 2540.0
+blank_trials_per_contrast = 1 # Replaces bar trials: 9 targets + 1 blank = 10 per contrast.
+
+[tod]
+exposure_ms = 2000
+response_ms = 10000 # Extra time after closure; v2 also accepts answers during exposure.
+display_size_scale = 0.5 # Adjustable pilot reduction; not a validated bar/triangle equivalence.
+orientations = ["up", "right", "down", "left"]
+triangle_heights_mm = [5.0, 10.0, 15.0, 20.0, 25.0]
+aperture_diameter_mm = 76.2 # Both tasks now use the same model-mm to CSS-pixel base mapping.
+phases = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
+# Set phases = [[0, 0]] above to hold the target at the center.
+# Quarter-height offsets keep the entire largest triangle inside the circular aperture.
+phase_height_fraction = 0.25
