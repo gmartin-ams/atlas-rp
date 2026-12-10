@@ -25,16 +25,20 @@ def trailing_comment(text):
     return ""
 
 
-def write_settings(path, candidate):
-    """Only known fields can be changed; keep explanations and colour strings intact."""
-    path = Path(path)
-    original = editable(path)
+def validate_settings(original, candidate):
+    """Use the same editable fields and validation for SQLite and PostgreSQL."""
     if set(candidate) != set(original):
         raise ValueError("Settings must contain exactly the editable configuration fields")
     for key, value in original.items():
         if isinstance(value, dict) and (not isinstance(candidate[key], dict) or set(candidate[key]) != set(value)):
             raise ValueError(f"Unknown or missing settings in {key}")
     validate(candidate)
+
+
+def write_settings(path, candidate):
+    """Only known fields can be changed; keep explanations and colour strings intact."""
+    path = Path(path)
+    validate_settings(editable(path), candidate)
     section = None
     lines = []
     for line in path.read_text().splitlines():

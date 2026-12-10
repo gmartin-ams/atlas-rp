@@ -1,4 +1,10 @@
 .git
+.env
+.env.*
+.neon
+node_modules
+.agents
+.codex
 **/__pycache__
 **/.venv
 study/data

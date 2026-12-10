@@ -10,6 +10,7 @@ import csv
 from io import StringIO
 import json
 import math
+import os
 from pathlib import Path
 from statistics import mean, stdev
 
@@ -250,12 +251,15 @@ def report(data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", required=True)
+    parser.add_argument("--database", help="SQLite file; omit to use the DATABASE_URL environment secret")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
-    if not Path(args.database).is_file():
+    database = args.database or os.getenv("DATABASE_URL")
+    if not database:
+        parser.error("Supply --database for SQLite or set DATABASE_URL for PostgreSQL")
+    if args.database and not Path(args.database).is_file():
         parser.error("Database does not exist")
-    db = Store(args.database)
+    db = Store(database)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     data = db.snapshot()

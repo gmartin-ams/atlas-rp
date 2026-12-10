@@ -1,4 +1,4 @@
-# Render Blueprint: review the paid Starter service and disk before approving.
+# Render free compute + an external Neon PostgreSQL database.
 # No participant data, pilot records or existing researcher keys are deployed.
 services:
   - type: web
@@ -7,26 +7,23 @@ services:
     repo: https://github.com/gmartin-ams/atlas-rp
     branch: main
     region: ohio
-    plan: starter
+    plan: free
     dockerfilePath: ./study/Dockerfile
     dockerContext: .
     healthCheckPath: /health
     # Avoid restarting a participant study just because a source commit is pushed.
     autoDeployTrigger: 'off'
-    disk:
-      name: atlas-rp-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       # Render generates a NEW secret; it is never committed to GitHub.
       - key: STUDY_ADMIN_TOKEN
         generateValue: true
-      - key: STUDY_DATABASE
-        value: /data/study.sqlite3
+      # Set privately in Render; never put the connection string in this file.
+      - key: DATABASE_URL
+        sync: false
       - key: STUDY_CONFIG
-        value: /data/config.toml
+        value: /app/study/config.toml
       - key: STUDY_INITIALIZE_CONFIG
-        value: '1'
+        value: '0'
       - key: STUDY_SECURE_COOKIE
         value: '1'
       - key: PYTHONUNBUFFERED

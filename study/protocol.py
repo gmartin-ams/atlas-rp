@@ -22,6 +22,12 @@ def canonical(value):
 def load_config(path=None):
     with open(path or ROOT / "config.toml", "rb") as f:
         c = tomllib.load(f)
+    return prepare_config(c)
+
+
+def prepare_config(settings):
+    """Attach current software provenance to file or database settings."""
+    c = deepcopy(settings)
     validate(c)
     c["renderer_version"] = RENDERER_VERSION
     c["simulator_source_commits"] = SOURCES

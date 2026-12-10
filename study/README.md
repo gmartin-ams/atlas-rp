@@ -14,6 +14,8 @@ study/.venv/bin/python -m study
 
 Open `http://localhost:3000` for the participant flow or `/researcher` for researcher controls. The launcher preserves a private key in `study/data/admin-key.txt`; paste that key into researcher login. `STUDY_ADMIN_TOKEN` can override it. No researcher key or participant database is included in the source archive.
 
+For Neon, store the pooled `DATABASE_URL` and a stable `STUDY_ADMIN_TOKEN` in ignored `.env.local`. The `python -m study` launcher loads it privately; direct uvicorn and analysis commands require their environment to be set separately. The unpooled URL is optional for administrative backup tools. Never commit either URL.
+
 For HTTPS hosting set `STUDY_SECURE_COOKIE=1`. If a reverse proxy replaces Host with an internal address, set `STUDY_PUBLIC_ORIGIN` to the exact browser-facing origin, e.g. `https://study.example.org`. The server accepts that explicitly configured origin and rejects unrelated origins; it does not trust arbitrary forwarding headers. Access logs are disabled by the launcher.
 
 ## Current protocol: v2
@@ -42,7 +44,7 @@ Log in at `/researcher`. **Collection mode** selects pilot or research. **Target
 
 The settings form edits contrasts, trial counts, deadlines, blank counts, sizes, orientations, phases, scaling, noise, seeds, practice and breaks. The high-contrast **Preview target sizes** panel uses the actual study renderer and fixed CSS display size. A size table lists the dimensions in pixels. The advanced JSON editor exposes all remaining parameters, including the ordered test/contrast settings.
 
-Saving validates the complete configuration, updates the commented **`study/config.toml`** atomically and immediately applies it to **new enrollments**. Existing sessions retain their original configuration. Concurrent stale edits are rejected; reload saved settings before applying another edit. Every save is logged in `settings_history` with configuration hashes and timestamps. Manual edits to config.toml still work after restarting the server. A code hash, dependency versions, full settings snapshot and schedule are stored per session. `STUDY_CONFIG` can select another TOML path.
+Saving validates the complete configuration and immediately applies it to **new enrollments**. SQLite mode updates the commented **`study/config.toml`** atomically; PostgreSQL mode stores live settings transactionally in Neon and leaves the source defaults file unchanged. Existing sessions retain their original configuration. Concurrent stale edits are rejected; reload saved settings before applying another edit. Every save is logged in `settings_history` with configuration hashes and timestamps. Manual edits to config.toml work after restarting a SQLite server. PostgreSQL reads this file only to initialize settings on first use; use the dashboard to change an existing hosted study. A code hash, dependency versions, full settings snapshot and schedule are stored per session. `STUDY_CONFIG` can select another TOML path.
 
 ## Multiple sessions and shared computers
 
@@ -57,11 +59,11 @@ During an active exposure use Stop before switching sessions. Starting another s
 
 ## Exports and analysis
 
-SQLite is the source of truth at `study/data/study.sqlite3`. Responses are transactional, exact retries idempotent and conflicting answers rejected. The researcher dashboard exports:
+PostgreSQL is the source of truth when `DATABASE_URL` is set; otherwise SQLite is used at `study/data/study.sqlite3`. Responses are transactional, exact retries idempotent and conflicting answers rejected. The researcher dashboard exports:
 
 - `mrtd.csv` and `tod.csv`, linked by `participant_id` for one session;
 - `participants.csv` with session status and repeat-observer linkage;
-- `archive.json` with schedules, full snapshots, settings history and raw payloads, excluding authentication hashes and pending-start tokens.
+- `archive.json` with schedules, full snapshots, active database settings, settings history and raw payloads, excluding authentication hashes and pending-start tokens.
 
 Choose **All**, **Complete** or **Clean complete** for trial exports. Complete means every scheduled trial has an outcome, including timeouts and interruptions. Clean additionally excludes any session with a quality flag; readable diagnostic codes are intentionally flagged. Blank targets never enter the genuine-target MRTD resolution denominator. Blank “resolved” answers are false reports; blank “unresolved” answers are correct rejections. The false-positive rate uses answered blank trials, with blank timeout counts reported separately. A real target reported unresolved is not automatically classified as a false negative.
 
@@ -74,7 +76,7 @@ The CLI writes raw, complete and clean MRTD/TOD CSVs, participant status, paired
 
 ## Hosting later
 
-Hosting is not published. Use HTTPS, a persistent local disk and one application instance for this SQLite version. Set the public origin and private admin key. Define participant information, consent, institutional review and retention before research recruitment. This is a simulated-image study, not a clinical vision test, calibrated thermal imager assessment or hardware validation.
+See [the deployment guide](../DEPLOY_RENDER.md) for Render Free plus Neon Free. PostgreSQL mode stores responses and settings durably without an app disk. Use HTTPS and a stable private admin key. For local SQLite containers, use a persistent disk and one application instance. Set the public origin and private admin key. Define participant information, consent, institutional review and retention before research recruitment. This is a simulated-image study, not a clinical vision test, calibrated thermal imager assessment or hardware validation.
 
 ```sh
 docker build -f study/Dockerfile -t atlas-study .
@@ -82,7 +84,7 @@ docker run --rm -p 3000:3000 --env STUDY_ADMIN_TOKEN --env STUDY_PUBLIC_ORIGIN \
   -v atlas-study-data:/data atlas-study
 ```
 
-The container initializes editable settings at `/data/config.toml` only when absent, and preserves settings edits and its generated key on the persistent volume. The source tree remains read-only to the application user. It enables secure cookies and expects an HTTPS reverse proxy. Add `--env STUDY_SECURE_COOKIE=0` only for a local HTTP container pilot. Set `STUDY_DATABASE` to override the database path. Serve from the domain root. Multiple instances require a managed transactional database rather than a shared SQLite network file.
+The container initializes editable settings at `/data/config.toml` only when absent, and preserves settings edits and its generated key on the persistent volume. The source tree remains read-only to the application user. It enables secure cookies and expects an HTTPS reverse proxy. Add `--env STUDY_SECURE_COOKIE=0` only for a local HTTP container pilot. Set `STUDY_DATABASE` to override the database path. Serve from the domain root. PostgreSQL supports multiple application workers through serialized database transactions; do not share a SQLite network file.
 
 Use SQLite's online backup API rather than copying only the main file while WAL mode is active:
 

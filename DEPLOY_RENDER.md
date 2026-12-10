@@ -1,49 +1,87 @@
-# Deploy atlas-rp on Render
+# Deploy atlas-rp: Render Free + Neon Free
 
-Use the root `render.yaml` Blueprint rather than a static site. The app needs Python and durable writable storage. The supplied Dockerfile already starts the service on Render's `PORT` and uses `/data` for responses and settings.
+The app uses Render for Python/Docker compute and Neon for durable PostgreSQL
+storage. The Blueprint requests one **free web service in Ohio, US**, with no
+persistent disk and no Render database. Both providers' free quotas apply; review
+their current limits before recruitment. Render's free service can sleep after
+15 minutes without traffic, so the first visit may take time to wake it. Neon can
+also suspend idle compute. Neither idle behavior deletes the stored responses.
 
-## Review and create
+## Connect and deploy
 
-1. Open the repository's **Deploy to Render** button, or create a Blueprint from `https://github.com/gmartin-ams/atlas-rp`, branch `main`, path `render.yaml`.
-2. Select the intended Render workspace.
-3. Review one **Starter web service**, a **1 GB persistent disk**, and **Ohio, US** as the region. The service and disk are billable. Confirm Render's current estimate before approving; the repository does not charge or deploy anything by itself.
-4. Apply the reviewed plan. Wait for the deployment to become live and `/health` to return `{"status":"ok"}`.
+1. Use the existing Neon project, and copy its **pooled PostgreSQL connection
+   string** from Neon Console → Connect. It must retain Neon's SSL parameters.
+   Keep the unpooled string privately for administrative tools if needed.
+2. Open the repository's Deploy to Render button or its existing Blueprint:
+   `https://github.com/gmartin-ams/atlas-rp`, branch `main`, path `render.yaml`.
+3. Select the confirmed workspace and review the **Free** service, **no disk**,
+   Ohio region, and manual deployment settings. Supply `DATABASE_URL` privately
+   when Render requests it. Never commit the actual value to the Blueprint.
+4. Approve the reviewed plan, then wait for the service to become live and
+   `/health` to return `{"status":"ok"}`. Application startup checks the database
+   and initializes the `atlas_study` schema if absent. It creates no sample users.
 
-The Blueprint also disables deploy-on-push. When deploying through a Render Blueprint connection, leave automatic Blueprint sync disabled until you deliberately want it; a source commit should not silently apply infrastructure changes during data collection.
+Automatic application deployment and Blueprint sync should stay disabled during
+collection. Push source changes, then deliberately deploy during a suitable pause.
+The database survives app restarts and redeployments. An active browser exposure
+may still be interrupted by a deployment or a lost connection.
 
-## Access the study
+## Researcher access
 
-- **Participant URL:** the HTTPS address shown on the Render service.
-- **Researcher URL:** that address plus `/researcher`.
-- **Researcher key:** Render generates `STUDY_ADMIN_TOKEN`; retrieve it from the service's Environment page. This is a new key, independent of the Cloud preview key. Keep it private.
+- Participant URL: the HTTPS address shown on the Render service.
+- Researcher URL: the same address plus `/researcher`.
+- Researcher key: the generated `STUDY_ADMIN_TOKEN` in Render → service →
+  Environment. Keep this value stable across redeployments. The local/preview key
+  is separate. Never put it in GitHub or share it with participants.
 
-Render supplies `RENDER_EXTERNAL_URL`; the backend uses it automatically to accept requests from the assigned public origin. If you attach a custom domain, set `STUDY_PUBLIC_ORIGIN` to its exact HTTPS origin and deploy the change. Do not use wildcard origins.
+Render supplies `RENDER_EXTERNAL_URL`; enrollment accepts that exact origin
+without manual configuration. For a custom domain, set `STUDY_PUBLIC_ORIGIN` to
+its exact HTTPS origin. Secure cookies are enabled in the Blueprint.
 
-## Data, settings and backups
+## Durable records and settings
 
-The disk is mounted at `/data`, with:
+`DATABASE_URL` takes precedence over the optional local `STUDY_DATABASE` SQLite
+path. PostgreSQL stores participants, responses, repeat-session linkage, settings
+history and active researcher settings in its dedicated `atlas_study` schema.
+The application uses bound SQL parameters and serialized transactions to protect
+concurrent answers, retries and stale researcher edits.
 
-- `/data/study.sqlite3`: participant records;
-- `/data/config.toml`: editable settings, initialized from the source defaults only when absent.
+`study/config.toml` remains a commented, editable defaults file. On the first
+PostgreSQL start only, those defaults initialize the database configuration.
+Afterward, use `/researcher` to change the live configuration: source-file edits
+and redeployments cannot overwrite previously saved settings. Existing sessions
+retain their original full protocol snapshot and schedule. New source code adds
+its current software/runtime provenance to new enrollments.
 
-Only this mounted directory is durable. Do not remove the disk or change the mount path during the study. Settings saved in the researcher dashboard remain on the disk across app redeployments. Git changes to `study/config.toml` do not overwrite a configuration already saved there.
+The database begins empty. Existing simulator/Cloud pilot data and keys are not
+uploaded. Connecting an already initialized Neon database preserves its records.
 
-The public host starts fresh. This repository excludes Cloud pilot data, exports, backups, access keys and local test artifacts. Importing any previous dataset would be a separate explicit step; keep pilot and research cohorts distinct.
+## Exports and backups
 
-Download JSON archives and both CSVs regularly to approved private storage. For a consistent database backup using the Render service shell:
+Use the authenticated researcher dashboard to download **MRTD CSV**, **TOD CSV**,
+participants, and the full **archive.json** regularly to approved private storage.
+CSV exports retain the same participant/session ID across both tests. Anonymous
+vision and demographic responses should stay out of a public GitHub repository.
+The JSON archive includes current settings and history but no authentication
+hashes, pending-session tokens, database credentials or researcher key.
+
+The analysis CLI can use PostgreSQL via the `DATABASE_URL` environment secret:
 
 ```sh
-python -c "from study.store import Store; Store('/data/study.sqlite3').backup('/data/study-backup.sqlite3')"
+python -m study.analysis --out /private/path/atlas-export
 ```
 
-A copy on the same disk is useful for restore testing but is not an off-host backup. Keep a protected external backup and confirm the hosting/data location with the project's requirements.
+The CLI does not automatically load `.env.local`; export the environment securely
+or use the researcher dashboard. Do not put the connection URL on the command
+line or in an issue. A full PostgreSQL backup/restore can additionally use
+`pg_dump`/`pg_restore` with Neon's unpooled endpoint. SQLite's `.backup()` applies
+only to a local SQLite database. Free-plan recovery history has provider limits;
+keep independent protected exports.
 
-## Before inviting participants
+## Before recruitment
 
-Check that enrollment works, saved answers survive a service restart, researcher login works, and exports match the live configuration. Defaults intentionally remain **pilot/debug**, with readable target codes. For blinded collection, select masked codes in researcher settings. Research mode rejects readable codes.
-
-Set the study contact, consent/protocol version and sponsor-approved settings. Start a new session after changing the protocol; existing sessions preserve their original settings. Confirm the meaning of repeat-session groups before treating sessions as independent observers.
-
-## Updates
-
-Push tested source changes to GitHub, then deliberately deploy the selected commit from Render during a suitable pause. A deployment briefly interrupts a single-instance SQLite service. The persistent disk preserves records and settings, while active browser presentations may receive interruption flags. Do not enable multiple replicas against the same SQLite database; that requires a storage redesign.
+Confirm the sponsor-approved hosting region, consent/contact and protocol values.
+Defaults are **pilot/debug**, with readable target details. Choose masked codes
+for blinded collection; research mode rejects readable codes. Test enrollment,
+restart persistence, researcher access, and matching exports before sending the
+public URL to observers. Free quotas and cold starts must fit the study schedule.

@@ -22,16 +22,29 @@ ENV = dict(viewport_width=1280, viewport_height=900, screen_width=1440, screen_h
 
 
 class StudyTest(unittest.TestCase):
+    def make_store(self):
+        return Store(Path(self.tmp.name) / "study.sqlite3")
+
+    def persist_config(self):
+        """Historical fixtures can explicitly seed either storage backend."""
+        if server.store.backend == "postgres":
+            fields = set(editable(server.CONFIG_PATH))
+            fixture = {key: value for key, value in server.config.items() if key in fields}
+            with server.store.connect() as db:
+                db.execute("UPDATE study_configuration SET settings_json=? WHERE singleton=1", (json.dumps(fixture),))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.old_store, self.old_config, self.old_path = server.store, server.config, server.CONFIG_PATH
-        server.store = Store(Path(self.tmp.name) / "study.sqlite3")
+        server.store = self.make_store()
         server.CONFIG_PATH = Path(self.tmp.name) / "config.toml"
         server.CONFIG_PATH.write_text(self.old_path.read_text())
         settings = editable(server.CONFIG_PATH)
         settings["target_code_mode"] = "masked"
         write_settings(server.CONFIG_PATH, settings)
         server.config = load_config(server.CONFIG_PATH)
+        if server.store.backend == "postgres":
+            server.store.bootstrap_configuration(settings)
         self.client = TestClient(server.app)
 
     def tearDown(self):
@@ -245,8 +258,12 @@ class StudyTest(unittest.TestCase):
         self.assertEqual(len(set(ids)),8)
         self.assertEqual(report(server.store.snapshot())["started"],8)
         backup=Path(self.tmp.name)/"backup.sqlite3"
-        server.store.backup(backup)
-        self.assertEqual(server.store.snapshot(),Store(backup).snapshot())
+        if server.store.backend == "sqlite":
+            server.store.backup(backup)
+            self.assertEqual(server.store.snapshot(),Store(backup).snapshot())
+        else:
+            with self.assertRaises(ValueError):
+                server.store.backup(backup)
 
     def test_untimed_mrtd_allows_long_explicit_answers(self):
         self.enroll();self.practice("mrtd");p=self.start()
@@ -293,7 +310,7 @@ class StudyTest(unittest.TestCase):
             changed["tod"]["display_size_scale"]=.4
             result=self.client.post("/api/admin/settings",headers=headers,json={"expected_config_id":before["config_id"],"config":changed})
             self.assertEqual(result.status_code,200,result.text)
-            self.assertEqual(editable(server.CONFIG_PATH),changed)
+            self.assertEqual(server.store.configuration() if server.store.backend == "postgres" else editable(server.CONFIG_PATH),changed)
             self.assertIn("# EDIT THIS FILE",server.CONFIG_PATH.read_text())
             self.assertEqual(editable(server.CONFIG_PATH)["display"]["target_color"],"#edf4fa")
             self.assertEqual(self.client.get("/api/session").json()["config"],original)
@@ -302,11 +319,12 @@ class StudyTest(unittest.TestCase):
             invalid=deepcopy(changed);invalid["mode"]="research";invalid["target_code_mode"]="readable_pilot"
             rejected=self.client.post("/api/admin/settings",headers=headers,json={"expected_config_id":result.json()["config_id"],"config":invalid})
             self.assertEqual(rejected.status_code,422,rejected.text)
-            self.assertEqual(editable(server.CONFIG_PATH),changed)
+            self.assertEqual(server.store.configuration() if server.store.backend == "postgres" else editable(server.CONFIG_PATH),changed)
         self.assertEqual(len(server.store.snapshot()["settings_history"]),1)
 
     def test_debug_details_and_blank_false_positive_statistics(self):
         server.config["target_code_mode"]="readable_pilot"
+        self.persist_config()
         self.finish_all()
         data=server.store.snapshot();rows=trial_rows(data,"mrtd")
         self.assertEqual(sum(r["false_positive"] is True for r in rows),5)
@@ -323,6 +341,7 @@ class StudyTest(unittest.TestCase):
         server.config.pop("timing_schema")
         server.config.pop("target_code_mode")
         server.config["test_order"]=["tod","mrtd"]
+        self.persist_config()
         self.enroll();self.practice("tod");p=self.start()
         body=self.payload(p,response_ms=400,onset_to_response_ms=2408,response_phase="post_close",post_close_response_ms=400)
         result=self.client.post("/api/respond",json=body)
@@ -343,7 +362,7 @@ class StudyTest(unittest.TestCase):
         from study.__main__ import main
         config_path=Path(self.tmp.name)/"persistent"/"config.toml"
         database=config_path.with_name("study.sqlite3")
-        env={"STUDY_DATABASE":str(database),"STUDY_CONFIG":str(config_path),"STUDY_INITIALIZE_CONFIG":"1","STUDY_ADMIN_TOKEN":""}
+        env={"DATABASE_URL":"","STUDY_DATABASE":str(database),"STUDY_CONFIG":str(config_path),"STUDY_INITIALIZE_CONFIG":"1","STUDY_ADMIN_TOKEN":""}
         with patch.dict("os.environ",env), patch("uvicorn.run") as run:
             main()
             self.assertTrue(config_path.exists())

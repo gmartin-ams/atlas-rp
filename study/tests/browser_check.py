@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.request import urlopen
@@ -20,8 +21,8 @@ with tempfile.TemporaryDirectory() as temp:
     (temp/'config.toml').write_text(conf)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
-    env=os.environ|{'STUDY_CONFIG':str(temp/'config.toml'),'STUDY_DATABASE':str(temp/'study.sqlite3'),'STUDY_ADMIN_TOKEN':'browser-test-admin-key-32-characters','STUDY_PUBLIC_ORIGIN':'https://atlas-study.example','STUDY_SECURE_COOKIE':'0'}
-    process=subprocess.Popen(['python','-m','uvicorn','study.server:app','--host','127.0.0.1','--port',str(port),'--no-access-log'],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    env=os.environ|{'DATABASE_URL':'','STUDY_CONFIG':str(temp/'config.toml'),'STUDY_DATABASE':str(temp/'study.sqlite3'),'STUDY_ADMIN_TOKEN':'browser-test-admin-key-32-characters','STUDY_PUBLIC_ORIGIN':'https://atlas-study.example','STUDY_SECURE_COOKIE':'0'}
+    process=subprocess.Popen([sys.executable,'-m','uvicorn','study.server:app','--host','127.0.0.1','--port',str(port),'--no-access-log'],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     base=f'http://127.0.0.1:{port}'
     try:
         for _ in range(100):

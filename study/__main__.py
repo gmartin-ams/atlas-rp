@@ -1,4 +1,4 @@
-"""Convenient local launcher: python -m study (from the atlas-tod repository root)."""
+"""Local/hosted launcher: python -m study from the atlas-rp repository root."""
 import os
 from pathlib import Path
 import secrets
@@ -6,12 +6,21 @@ import shutil
 
 
 def main():
+    from dotenv import load_dotenv
+    # Local secrets stay ignored; explicit host environment variables always win.
+    project = Path(__file__).resolve().parent.parent
+    load_dotenv(project / ".env.local", override=False)
+    load_dotenv(project / ".env", override=False)
     # Keep a local research key across restarts without putting it in source code or logs.
     root = Path(__file__).resolve().parent
     data = Path(os.getenv("STUDY_DATABASE", str(root / "data" / "study.sqlite3"))).parent
-    data.mkdir(parents=True, exist_ok=True)
+    postgres = bool(os.getenv("DATABASE_URL"))
+    if postgres and len(os.getenv("STUDY_ADMIN_TOKEN", "")) < 24:
+        raise RuntimeError("PostgreSQL hosting requires a persistent STUDY_ADMIN_TOKEN environment secret")
+    if not postgres:
+        data.mkdir(parents=True, exist_ok=True)
     # Containers keep editable settings on their persistent volume, with source read-only.
-    if os.getenv("STUDY_INITIALIZE_CONFIG") == "1":
+    if not postgres and os.getenv("STUDY_INITIALIZE_CONFIG") == "1":
         destination = Path(os.environ["STUDY_CONFIG"])
         if not destination.exists():
             destination.parent.mkdir(parents=True, exist_ok=True)

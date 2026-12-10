@@ -16,16 +16,23 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .protocol import ROOT, canonical, config_id, load_config, schedule, stimulus, target_codes
-from .settings import editable, write_settings
+from .protocol import ROOT, canonical, config_id, load_config, prepare_config, schedule, stimulus, target_codes
+from .settings import editable, validate_settings, write_settings
 from .store import Store, token_hash, utc
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 CONFIG_PATH = Path(os.getenv("STUDY_CONFIG", str(ROOT / "config.toml")))
 config = load_config(CONFIG_PATH)
 settings_lock = threading.RLock()
-store = Store(os.getenv("STUDY_DATABASE", str(ROOT / "data" / "study.sqlite3")))
+store = Store(os.getenv("DATABASE_URL") or os.getenv("STUDY_DATABASE", str(ROOT / "data" / "study.sqlite3")))
+if store.backend == "postgres":
+    store.bootstrap_configuration(editable(CONFIG_PATH))
 SECURE = os.getenv("STUDY_SECURE_COOKIE", "0") == "1"
+
+
+def current_config():
+    # Read shared settings for each new session; existing sessions retain their snapshot.
+    return prepare_config(store.configuration()) if store.backend == "postgres" else config
 
 
 def origin_key(value):
@@ -173,13 +180,13 @@ def protocol(study_start: str | None = Cookie(default=None)):
             row = db.execute("SELECT session_kind FROM session_starts WHERE token_hash=?", (token_hash(study_start),)).fetchone()
         if row:
             context = {"kind": row[0]}
-    return {"config": participant_config(config), "question_options": QUESTION_OPTIONS, "session_context": context}
+    return {"config": participant_config(current_config()), "question_options": QUESTION_OPTIONS, "session_context": context}
 
 
 @app.post("/api/enroll")
 def enroll(body: Enrollment, response: Response, study_session: str | None = Cookie(default=None), study_start: str | None = Cookie(default=None)):
     # A settings save atomically swaps the object. Freeze one reference for this enrollment.
-    c = config
+    c = current_config()
     validate_questionnaire(body.questionnaire)
     e = body.environment
     if e.viewport_width < c["minimum_viewport_width"] or e.viewport_height < c["minimum_viewport_height"]:
@@ -396,6 +403,9 @@ class SettingsUpdate(StrictModel):
 @app.get("/api/admin/settings", dependencies=[Depends(admin)])
 def get_settings():
     with settings_lock:
+        if store.backend == "postgres":
+            settings = store.configuration()
+            return {"config": settings, "config_id": config_id(prepare_config(settings))}
         return {"config": editable(CONFIG_PATH), "config_id": config_id(config)}
 
 
@@ -403,6 +413,27 @@ def get_settings():
 def save_settings(body: SettingsUpdate):
     global config
     with settings_lock:
+        if store.backend == "postgres":
+            # Compare-and-save in one database transaction, even with multiple workers.
+            # Do not write the ephemeral container filesystem on free hosting.
+            with store.connect() as db:
+                original = store.configuration(db)
+                previous = config_id(prepare_config(original))
+                if body.expected_config_id != previous:
+                    raise HTTPException(409, "Settings changed in another window. Reload them before saving.")
+                try:
+                    validate_settings(editable(CONFIG_PATH), body.config)
+                    if body.config.get("timing_schema") != 2:
+                        raise ValueError("New protocols must use timing_schema = 2")
+                    updated = prepare_config(body.config)
+                except (AssertionError, ValueError, KeyError, TypeError) as error:
+                    raise HTTPException(422, f"Invalid study settings: {error}")
+                changed_at = utc()
+                db.execute("UPDATE study_configuration SET settings_json=?,changed_at=? WHERE singleton=1",
+                           (canonical(body.config), changed_at))
+                db.execute("INSERT INTO settings_history VALUES(?,?,?,?)",
+                           (changed_at, previous, config_id(updated), canonical(updated)))
+            return {"config": body.config, "config_id": config_id(updated), "applies_to": "new_sessions_only"}
         if body.expected_config_id != config_id(config):
             raise HTTPException(409, "Settings changed in another window. Reload them before saving.")
         if body.config.get("timing_schema") != 2:

@@ -1,5 +1,8 @@
 fastapi==0.141.1
 uvicorn==0.52.1
 pydantic==2.13.4
+# PostgreSQL/Neon support; local SQLite remains available without a server.
+psycopg[binary]==3.3.10
+python-dotenv==1.2.2
 # Used by the integration tests, not by participant browsers.
 httpx==0.28.1
